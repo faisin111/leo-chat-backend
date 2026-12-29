@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -59,6 +60,7 @@ public class ChatWsController {
   private final PrivacySettingsRepository privacySettingsRepository;
   private final UserBlockRepository userBlockRepository;
 
+  @Autowired
   public ChatWsController(
       MessageService messageService,
       SimpMessagingTemplate messagingTemplate,
@@ -82,6 +84,31 @@ public class ChatWsController {
     this.activeCallService = activeCallService;
     this.privacySettingsRepository = privacySettingsRepository;
     this.userBlockRepository = userBlockRepository;
+  }
+
+  /** Backward-compatible constructor for focused unit tests that do not exercise privacy checks. */
+  public ChatWsController(
+      MessageService messageService,
+      SimpMessagingTemplate messagingTemplate,
+      ConversationService conversationService,
+      UserRepository userRepository,
+      SimpUserRegistry userRegistry,
+      AiService aiService,
+      PushNotificationService pushNotificationService,
+      PendingCallSignalService pendingCallSignalService,
+      ActiveCallService activeCallService) {
+    this(
+        messageService,
+        messagingTemplate,
+        conversationService,
+        userRepository,
+        userRegistry,
+        aiService,
+        pushNotificationService,
+        pendingCallSignalService,
+        activeCallService,
+        null,
+        null);
   }
 
   @MessageMapping("/chat.typing")
@@ -179,12 +206,17 @@ public class ChatWsController {
       throw new BusinessRuleException("Unsupported call signal action");
     }
     if ("INVITE".equals(action)) {
-      if (userBlockRepository.existsById(new UserBlock.UserBlockId(user.getId(), target.getId()))
-          || userBlockRepository.existsById(
-              new UserBlock.UserBlockId(target.getId(), user.getId()))) {
+      if (userBlockRepository != null
+          && (userBlockRepository.existsById(
+                  new UserBlock.UserBlockId(user.getId(), target.getId()))
+              || userBlockRepository.existsById(
+                  new UserBlock.UserBlockId(target.getId(), user.getId())))) {
         throw new BusinessRuleException("Calling this user is not allowed");
       }
-      var privacy = privacySettingsRepository.findById(target.getId()).orElse(null);
+      var privacy =
+          privacySettingsRepository == null
+              ? null
+              : privacySettingsRepository.findById(target.getId()).orElse(null);
       if (privacy != null && "NOBODY".equals(privacy.getCallPermission())) {
         throw new BusinessRuleException("This user does not accept calls");
       }
