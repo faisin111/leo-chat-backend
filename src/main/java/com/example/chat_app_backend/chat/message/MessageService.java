@@ -6,6 +6,7 @@ import com.example.chat_app_backend.chat.conversation.ConversationRepository;
 import com.example.chat_app_backend.chat.conversation.ConversationService;
 import com.example.chat_app_backend.chat.message.dto.AddReactionRequest;
 import com.example.chat_app_backend.chat.message.dto.EditMessageRequest;
+import com.example.chat_app_backend.chat.message.dto.ForwardMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.MessageAttachmentResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageDeliveryResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReactionResponse;
@@ -245,6 +246,78 @@ public class MessageService {
     broadcastAfterCommit(convId, response);
     notifyMessageRecipients(convId, senderId, response);
     return response;
+  }
+
+  @Transactional
+  public List<MessageResponse> forwardMessage(
+      UUID senderId, UUID sourceMessageId, ForwardMessageRequest request) {
+    Message source =
+        messageRepository
+            .findById(sourceMessageId)
+            .orElseThrow(() -> new NotFoundException("Message not found"));
+    conversationService.assertHistoryVisible(senderId, source.getConversationId());
+    if (source.getDeletedAt() != null || source.getType() == MessageType.SYSTEM) {
+      throw new BusinessRuleException("This message cannot be forwarded");
+    }
+    if (request.destinationConversationIds().stream().distinct().count()
+        != request.destinationConversationIds().size()) {
+      throw new BusinessRuleException("Duplicate destination conversation");
+    }
+    if (request.clientMessageId().length() > 61) {
+      throw new BusinessRuleException("Forward clientMessageId must be at most 61 characters");
+    }
+
+    List<MessageResponse> forwarded = new ArrayList<>();
+    int destinationIndex = 0;
+    for (UUID destinationId : request.destinationConversationIds()) {
+      conversationService.assertActiveMember(senderId, destinationId);
+      if (source.getConversationId().equals(destinationId)) {
+        throw new BusinessRuleException("Source and destination conversations must differ");
+      }
+      var conversation =
+          conversationRepository
+              .lockById(destinationId)
+              .orElseThrow(() -> new NotFoundException("Destination conversation not found"));
+      if (conversation.getStatus() != null
+          && !ConversationStatus.ACTIVE.name().equals(conversation.getStatus())) {
+        throw new BusinessRuleException("Destination conversation is not accepting messages");
+      }
+      conversationRepository.incrementSeqAndTimestamp(destinationId, Instant.now());
+      long nextSeq =
+          conversationRepository
+              .getLastSeq(destinationId)
+              .orElseThrow(() -> new NotFoundException("Destination conversation not found"));
+
+      Message copy = new Message();
+      copy.setConversationId(destinationId);
+      copy.setSenderId(senderId);
+      copy.setSeq(nextSeq);
+      copy.setClientMessageId(request.clientMessageId() + "-" + destinationIndex++);
+      copy.setType(source.getType());
+      copy.setContent(source.getContent());
+      copy = messageRepository.saveAndFlush(copy);
+      if (attachmentRepository != null) {
+        for (MessageAttachment original : attachmentRepository.findByMessageId(sourceMessageId)) {
+          MessageAttachment attachment = new MessageAttachment();
+          attachment.setMessageId(copy.getId());
+          attachment.setStorageKey(original.getStorageKey());
+          attachment.setFileName(original.getFileName());
+          attachment.setMimeType(original.getMimeType());
+          attachment.setSizeBytes(original.getSizeBytes());
+          attachment.setWidth(original.getWidth());
+          attachment.setHeight(original.getHeight());
+          attachmentRepository.save(attachment);
+        }
+      }
+      Instant now = Instant.now();
+      createDeliveries(copy, senderId, now);
+      memberRepository.advanceReadSeq(destinationId, senderId, nextSeq);
+      MessageResponse response = mapToResponse(copy);
+      forwarded.add(response);
+      broadcastAfterCommit(destinationId, response);
+      notifyMessageRecipients(destinationId, senderId, response);
+    }
+    return forwarded;
   }
 
   @Transactional

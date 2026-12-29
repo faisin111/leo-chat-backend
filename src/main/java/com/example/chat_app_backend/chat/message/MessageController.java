@@ -2,6 +2,7 @@ package com.example.chat_app_backend.chat.message;
 
 import com.example.chat_app_backend.chat.message.dto.AddReactionRequest;
 import com.example.chat_app_backend.chat.message.dto.EditMessageRequest;
+import com.example.chat_app_backend.chat.message.dto.ForwardMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.MessageDeliveryResponse;
 import com.example.chat_app_backend.chat.message.dto.MessagePageResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageResponse;
@@ -129,6 +130,18 @@ public class MessageController {
       @Parameter(description = "Conversation or message ID", required = true) @PathVariable UUID id,
       @Valid @RequestBody SendMessageRequest request) {
     return ResponseEntity.ok(messageService.sendMessage(user.getId(), id, request));
+  }
+
+  @Operation(
+      summary = "Forward a message",
+      description = "Forward an existing message to one or more authorized conversations.",
+      operationId = "messages_forward")
+  @PostMapping("/api/v1/messages/{id}/forward")
+  public ResponseEntity<java.util.List<MessageResponse>> forwardMessage(
+      @AuthenticationPrincipal UserDetailsImpl user,
+      @PathVariable UUID id,
+      @Valid @RequestBody ForwardMessageRequest request) {
+    return ResponseEntity.ok(messageService.forwardMessage(user.getId(), id, request));
   }
 
   @Operation(
