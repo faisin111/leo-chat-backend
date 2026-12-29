@@ -17,6 +17,9 @@ import com.example.chat_app_backend.common.exception.ForbiddenException;
 import com.example.chat_app_backend.common.exception.NotFoundException;
 import com.example.chat_app_backend.notification.PushNotificationService;
 import com.example.chat_app_backend.security.services.UserDetailsImpl;
+import com.example.chat_app_backend.user.PrivacySettingsRepository;
+import com.example.chat_app_backend.user.UserBlock;
+import com.example.chat_app_backend.user.UserBlockRepository;
 import com.example.chat_app_backend.user.UserRepository;
 import jakarta.validation.Valid;
 import java.security.Principal;
@@ -53,6 +56,8 @@ public class ChatWsController {
   private final PushNotificationService pushNotificationService;
   private final PendingCallSignalService pendingCallSignalService;
   private final ActiveCallService activeCallService;
+  private final PrivacySettingsRepository privacySettingsRepository;
+  private final UserBlockRepository userBlockRepository;
 
   public ChatWsController(
       MessageService messageService,
@@ -63,7 +68,9 @@ public class ChatWsController {
       AiService aiService,
       PushNotificationService pushNotificationService,
       PendingCallSignalService pendingCallSignalService,
-      ActiveCallService activeCallService) {
+      ActiveCallService activeCallService,
+      PrivacySettingsRepository privacySettingsRepository,
+      UserBlockRepository userBlockRepository) {
     this.conversationService = conversationService;
     this.messageService = messageService;
     this.messagingTemplate = messagingTemplate;
@@ -73,6 +80,8 @@ public class ChatWsController {
     this.pushNotificationService = pushNotificationService;
     this.pendingCallSignalService = pendingCallSignalService;
     this.activeCallService = activeCallService;
+    this.privacySettingsRepository = privacySettingsRepository;
+    this.userBlockRepository = userBlockRepository;
   }
 
   @MessageMapping("/chat.typing")
@@ -168,6 +177,17 @@ public class ChatWsController {
             "END")
         .contains(action)) {
       throw new BusinessRuleException("Unsupported call signal action");
+    }
+    if ("INVITE".equals(action)) {
+      if (userBlockRepository.existsById(new UserBlock.UserBlockId(user.getId(), target.getId()))
+          || userBlockRepository.existsById(
+              new UserBlock.UserBlockId(target.getId(), user.getId()))) {
+        throw new BusinessRuleException("Calling this user is not allowed");
+      }
+      var privacy = privacySettingsRepository.findById(target.getId()).orElse(null);
+      if (privacy != null && "NOBODY".equals(privacy.getCallPermission())) {
+        throw new BusinessRuleException("This user does not accept calls");
+      }
     }
     boolean pushSent = false;
     if ("INVITE".equals(action)) {

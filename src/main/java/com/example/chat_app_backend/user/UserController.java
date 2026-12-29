@@ -3,6 +3,8 @@ package com.example.chat_app_backend.user;
 import com.example.chat_app_backend.common.dto.ApiMessage;
 import com.example.chat_app_backend.config.openapi.StandardErrors;
 import com.example.chat_app_backend.security.services.UserDetailsImpl;
+import com.example.chat_app_backend.user.dto.PrivacySettingsResponse;
+import com.example.chat_app_backend.user.dto.UpdatePrivacySettingsRequest;
 import com.example.chat_app_backend.user.dto.UpdateProfileRequest;
 import com.example.chat_app_backend.user.dto.UserProfileResponse;
 import com.example.chat_app_backend.user.dto.UserSearchResponse;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,6 +39,41 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
   @Autowired private UserService userService;
+
+  @Operation(summary = "Get privacy settings")
+  @GetMapping("/me/privacy")
+  public ResponseEntity<PrivacySettingsResponse> getPrivacySettings(
+      @AuthenticationPrincipal UserDetailsImpl user) {
+    return ResponseEntity.ok(userService.getPrivacySettings(user.getId()));
+  }
+
+  @Operation(summary = "Update privacy settings")
+  @PatchMapping("/me/privacy")
+  public ResponseEntity<PrivacySettingsResponse> updatePrivacySettings(
+      @AuthenticationPrincipal UserDetailsImpl user,
+      @Valid @RequestBody UpdatePrivacySettingsRequest request) {
+    return ResponseEntity.ok(userService.updatePrivacySettings(user.getId(), request));
+  }
+
+  @Operation(summary = "Block a user")
+  @PostMapping("/{id}/block")
+  public ResponseEntity<ApiMessage> blockUser(
+      @AuthenticationPrincipal UserDetailsImpl user, @PathVariable UUID id) {
+    return ResponseEntity.ok(userService.blockUser(user.getId(), id));
+  }
+
+  @Operation(summary = "Unblock a user")
+  @DeleteMapping("/{id}/block")
+  public ResponseEntity<ApiMessage> unblockUser(
+      @AuthenticationPrincipal UserDetailsImpl user, @PathVariable UUID id) {
+    return ResponseEntity.ok(userService.unblockUser(user.getId(), id));
+  }
+
+  @Operation(summary = "Get blocked users")
+  @GetMapping("/blocked")
+  public ResponseEntity<List<UUID>> getBlockedUsers(@AuthenticationPrincipal UserDetailsImpl user) {
+    return ResponseEntity.ok(userService.getBlockedUsers(user.getId()));
+  }
 
   @Operation(
       summary = "Get Current User",

@@ -9,6 +9,8 @@ import com.example.chat_app_backend.common.exception.BusinessRuleException;
 import com.example.chat_app_backend.common.exception.NotFoundException;
 import com.example.chat_app_backend.media.MediaService;
 import com.example.chat_app_backend.security.services.UserDetailsImpl;
+import com.example.chat_app_backend.user.dto.PrivacySettingsResponse;
+import com.example.chat_app_backend.user.dto.UpdatePrivacySettingsRequest;
 import com.example.chat_app_backend.user.dto.UpdateProfileRequest;
 import com.example.chat_app_backend.user.dto.UserProfileResponse;
 import com.example.chat_app_backend.user.dto.UserSearchResponse;
@@ -40,6 +42,77 @@ public class UserService {
   @Autowired private RefreshSessionRepository refreshSessionRepository;
   @Autowired private MediaService mediaService;
   @Autowired private UserPresenceService userPresenceService;
+  @Autowired private PrivacySettingsRepository privacySettingsRepository;
+  @Autowired private UserBlockRepository userBlockRepository;
+
+  @Transactional
+  public PrivacySettingsResponse getPrivacySettings(UUID userId) {
+    return toPrivacyResponse(getOrCreatePrivacySettings(userId));
+  }
+
+  @Transactional
+  public PrivacySettingsResponse updatePrivacySettings(
+      UUID userId, UpdatePrivacySettingsRequest request) {
+    PrivacySettings settings = getOrCreatePrivacySettings(userId);
+    if (request.lastSeenVisibility() != null)
+      settings.setLastSeenVisibility(request.lastSeenVisibility());
+    if (request.onlineStatusVisibility() != null)
+      settings.setOnlineStatusVisibility(request.onlineStatusVisibility());
+    if (request.readReceiptsEnabled() != null)
+      settings.setReadReceiptsEnabled(request.readReceiptsEnabled());
+    if (request.callPermission() != null) settings.setCallPermission(request.callPermission());
+    settings.setUpdatedAt(java.time.Instant.now());
+    return toPrivacyResponse(privacySettingsRepository.save(settings));
+  }
+
+  @Transactional
+  public ApiMessage blockUser(UUID blockerId, UUID blockedId) {
+    if (blockerId.equals(blockedId)) throw new BusinessRuleException("Cannot block yourself");
+    if (!userRepository.existsById(blockedId))
+      throw new NotFoundException(AppConstants.ERR_USER_NOT_FOUND);
+    if (!userBlockRepository.existsById(new UserBlock.UserBlockId(blockerId, blockedId))) {
+      UserBlock block = new UserBlock();
+      block.setBlockerId(blockerId);
+      block.setBlockedId(blockedId);
+      userBlockRepository.save(block);
+    }
+    return new ApiMessage("User blocked successfully");
+  }
+
+  @Transactional
+  public ApiMessage unblockUser(UUID blockerId, UUID blockedId) {
+    userBlockRepository.deleteById(new UserBlock.UserBlockId(blockerId, blockedId));
+    return new ApiMessage("User unblocked successfully");
+  }
+
+  @Transactional(readOnly = true)
+  public List<UUID> getBlockedUsers(UUID blockerId) {
+    return userBlockRepository.findByBlockerIdOrderByCreatedAtDesc(blockerId).stream()
+        .map(UserBlock::getBlockedId)
+        .toList();
+  }
+
+  private PrivacySettings getOrCreatePrivacySettings(UUID userId) {
+    if (!userRepository.existsById(userId))
+      throw new NotFoundException(AppConstants.ERR_USER_NOT_FOUND);
+    return privacySettingsRepository
+        .findById(userId)
+        .orElseGet(
+            () -> {
+              PrivacySettings settings = new PrivacySettings();
+              settings.setUserId(userId);
+              return privacySettingsRepository.save(settings);
+            });
+  }
+
+  private PrivacySettingsResponse toPrivacyResponse(PrivacySettings settings) {
+    return new PrivacySettingsResponse(
+        settings.getLastSeenVisibility(),
+        settings.getOnlineStatusVisibility(),
+        settings.isReadReceiptsEnabled(),
+        settings.getCallPermission(),
+        settings.getUpdatedAt());
+  }
 
   /** Another user's profile as seen by {@code viewerId}: private contact fields are hidden. */
   public ResponseEntity<UserProfileResponse> getUserById(UUID id, UUID viewerId) {
