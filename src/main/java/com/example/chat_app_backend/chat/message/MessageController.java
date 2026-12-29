@@ -2,6 +2,7 @@ package com.example.chat_app_backend.chat.message;
 
 import com.example.chat_app_backend.chat.message.dto.AddReactionRequest;
 import com.example.chat_app_backend.chat.message.dto.EditMessageRequest;
+import com.example.chat_app_backend.chat.message.dto.MessageDeliveryResponse;
 import com.example.chat_app_backend.chat.message.dto.MessagePageResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageResponse;
 import com.example.chat_app_backend.chat.message.dto.ReadMessageRequest;
@@ -109,6 +110,19 @@ public class MessageController {
       @Valid @RequestBody ReadMessageRequest request) {
     messageService.readMessages(user.getId(), id, request);
     return ResponseEntity.ok().build();
+  }
+
+  @PostMapping("/api/v1/messages/{id}/delivered")
+  public ResponseEntity<Void> markDelivered(
+      @AuthenticationPrincipal UserDetailsImpl user, @PathVariable UUID id) {
+    messageService.markDelivered(user.getId(), id);
+    return ResponseEntity.noContent().build();
+  }
+
+  @GetMapping("/api/v1/messages/{id}/delivery-status")
+  public ResponseEntity<java.util.List<MessageDeliveryResponse>> getDeliveryStatus(
+      @AuthenticationPrincipal UserDetailsImpl user, @PathVariable UUID id) {
+    return ResponseEntity.ok(messageService.getDeliveryStatus(user.getId(), id));
   }
 
   @Operation(

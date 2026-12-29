@@ -7,6 +7,7 @@ import com.example.chat_app_backend.chat.conversation.ConversationService;
 import com.example.chat_app_backend.chat.message.dto.AddReactionRequest;
 import com.example.chat_app_backend.chat.message.dto.EditMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.MessageAttachmentResponse;
+import com.example.chat_app_backend.chat.message.dto.MessageDeliveryResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReactionResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReactionUserResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReplyResponse;
@@ -53,6 +54,7 @@ public class MessageService {
   private final MessageAttachmentRepository attachmentRepository;
   private final UserRepository userRepository;
   private final PushNotificationService pushNotificationService;
+  private final MessageDeliveryRepository deliveryRepository;
 
   @Autowired
   public MessageService(
@@ -64,7 +66,8 @@ public class MessageService {
       MessageReactionRepository reactionRepository,
       UserRepository userRepository,
       MessageAttachmentRepository attachmentRepository,
-      PushNotificationService pushNotificationService) {
+      PushNotificationService pushNotificationService,
+      MessageDeliveryRepository deliveryRepository) {
     this.messageRepository = messageRepository;
     this.conversationRepository = conversationRepository;
     this.memberRepository = memberRepository;
@@ -74,6 +77,7 @@ public class MessageService {
     this.userRepository = userRepository;
     this.attachmentRepository = attachmentRepository;
     this.pushNotificationService = pushNotificationService;
+    this.deliveryRepository = deliveryRepository;
   }
 
   /**
@@ -93,6 +97,7 @@ public class MessageService {
         messagingTemplate,
         conversationService,
         reactionRepository,
+        null,
         null,
         null,
         null);
@@ -132,6 +137,7 @@ public class MessageService {
     call.setContent("Call");
     call.setCreatedAt(now);
     MessageResponse response = mapToResponse(messageRepository.saveAndFlush(call));
+    createDeliveries(call, senderId, now);
     broadcastAfterCommit(convId, response);
     notifyMessageRecipients(convId, senderId, response);
     return response;
@@ -218,6 +224,7 @@ public class MessageService {
     msg.setReplyToId(request.replyToId());
 
     msg = messageRepository.saveAndFlush(msg);
+    createDeliveries(msg, senderId, now);
     if (hasAttachment) {
       MessageAttachment attachment = new MessageAttachment();
       attachment.setMessageId(msg.getId());
@@ -354,6 +361,63 @@ public class MessageService {
     if (request.upToSeq() < 0 || request.upToSeq() > lastSeq)
       throw new BusinessRuleException("Read sequence out of range");
     memberRepository.advanceReadSeq(convId, userId, request.upToSeq());
+    if (deliveryRepository == null) return;
+    Instant now = Instant.now();
+    messageRepository.findByConversationIdAndSeqLessThanEqual(convId, request.upToSeq()).stream()
+        .map(message -> deliveryRepository.findByIdMessageIdAndIdUserId(message.getId(), userId))
+        .flatMap(Optional::stream)
+        .forEach(delivery -> delivery.markRead(now));
+    deliveryRepository.flush();
+  }
+
+  @Transactional
+  public void markDelivered(UUID userId, UUID messageId) {
+    Message message =
+        messageRepository
+            .findById(messageId)
+            .orElseThrow(() -> new NotFoundException("Message not found"));
+    conversationService.assertActiveMember(userId, message.getConversationId());
+    deliveryRepository
+        .findByIdMessageIdAndIdUserId(messageId, userId)
+        .ifPresent(
+            delivery -> {
+              delivery.markDelivered(Instant.now());
+              deliveryRepository.save(delivery);
+            });
+  }
+
+  @Transactional(readOnly = true)
+  public List<MessageDeliveryResponse> getDeliveryStatus(UUID userId, UUID messageId) {
+    Message message =
+        messageRepository
+            .findById(messageId)
+            .orElseThrow(() -> new NotFoundException("Message not found"));
+    conversationService.assertActiveMember(userId, message.getConversationId());
+    if (!userId.equals(message.getSenderId()))
+      throw new ForbiddenException("Only the sender can view delivery status");
+    return deliveryRepository.findByIdMessageId(messageId).stream()
+        .map(
+            delivery ->
+                new MessageDeliveryResponse(
+                    messageId,
+                    delivery.getId().getUserId(),
+                    delivery.getState(),
+                    delivery.getSentAt(),
+                    delivery.getDeliveredAt(),
+                    delivery.getReadAt()))
+        .toList();
+  }
+
+  private void createDeliveries(Message message, UUID senderId, Instant sentAt) {
+    if (deliveryRepository == null) return;
+    memberRepository.findByIdConversationId(message.getConversationId()).stream()
+        .filter(
+            member -> member.getLeftAt() == null && !senderId.equals(member.getId().getUserId()))
+        .map(
+            member ->
+                new MessageDelivery(
+                    new MessageDeliveryId(message.getId(), member.getId().getUserId()), sentAt))
+        .forEach(deliveryRepository::save);
   }
 
   @Transactional(readOnly = true)

@@ -49,4 +49,6 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
 
   Optional<Message> findFirstByConversationIdAndAiGeneratedTrueAndClientMessageId(
       UUID conversationId, String clientMessageId);
+
+  List<Message> findByConversationIdAndSeqLessThanEqual(UUID conversationId, long seq);
 }
