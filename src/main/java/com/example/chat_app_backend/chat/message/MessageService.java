@@ -12,6 +12,7 @@ import com.example.chat_app_backend.chat.message.dto.MessageReactionResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReactionUserResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageReplyResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageResponse;
+import com.example.chat_app_backend.chat.message.dto.MessageSearchPageResponse;
 import com.example.chat_app_backend.chat.message.dto.ReadMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.SendMessageRequest;
 import com.example.chat_app_backend.common.dto.CursorPageResponse;
@@ -36,6 +37,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -349,6 +351,50 @@ public class MessageService {
     String nextCursor =
         responses.isEmpty() ? null : String.valueOf(responses.get(responses.size() - 1).seq());
     return new CursorPageResponse<>(responses, hasMore, nextCursor);
+  }
+
+  @Transactional(readOnly = true)
+  public MessageSearchPageResponse searchMessages(
+      UUID userId,
+      UUID conversationId,
+      String query,
+      String typeValue,
+      UUID senderId,
+      Instant fromTime,
+      Instant toTime,
+      int page,
+      int size) {
+    conversationService.assertHistoryVisible(userId, conversationId);
+    if (page < 0 || size < 1 || size > 100) {
+      throw new BusinessRuleException("Invalid search page or size");
+    }
+    if (fromTime != null && toTime != null && !fromTime.isBefore(toTime)) {
+      throw new BusinessRuleException("Search from must be before to");
+    }
+    MessageType type = null;
+    if (typeValue != null && !typeValue.isBlank()) {
+      try {
+        type = MessageType.valueOf(typeValue.trim().toUpperCase(Locale.ROOT));
+      } catch (IllegalArgumentException exception) {
+        throw new BusinessRuleException("Invalid message type");
+      }
+    }
+    String normalizedQuery = query == null || query.isBlank() ? null : query.strip();
+    var results =
+        messageRepository.searchMessages(
+            conversationId,
+            normalizedQuery,
+            type,
+            senderId,
+            fromTime,
+            toTime,
+            PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "seq")));
+    return new MessageSearchPageResponse(
+        results.getContent().stream().map(this::mapToResponse).toList(),
+        page,
+        size,
+        results.getTotalElements(),
+        results.hasNext());
   }
 
   @Transactional

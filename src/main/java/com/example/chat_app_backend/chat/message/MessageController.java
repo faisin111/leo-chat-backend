@@ -5,6 +5,7 @@ import com.example.chat_app_backend.chat.message.dto.EditMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.MessageDeliveryResponse;
 import com.example.chat_app_backend.chat.message.dto.MessagePageResponse;
 import com.example.chat_app_backend.chat.message.dto.MessageResponse;
+import com.example.chat_app_backend.chat.message.dto.MessageSearchPageResponse;
 import com.example.chat_app_backend.chat.message.dto.ReadMessageRequest;
 import com.example.chat_app_backend.chat.message.dto.SendMessageRequest;
 import com.example.chat_app_backend.common.dto.CursorPageResponse;
@@ -86,6 +87,26 @@ public class MessageController {
       @RequestParam(defaultValue = "100") int limit) {
     return ResponseEntity.ok(
         messageService.getHistory(user.getId(), id, null, afterSeq, limit, null));
+  }
+
+  @Operation(
+      summary = "Search conversation messages",
+      description =
+          "Search authorized conversation messages by text, type, sender, and UTC date range.",
+      operationId = "messages_search")
+  @GetMapping("/api/v1/conversations/{id}/messages/search")
+  public ResponseEntity<MessageSearchPageResponse> searchMessages(
+      @AuthenticationPrincipal UserDetailsImpl user,
+      @PathVariable UUID id,
+      @RequestParam(required = false) String q,
+      @RequestParam(required = false) String type,
+      @RequestParam(required = false) UUID senderId,
+      @RequestParam(required = false) java.time.Instant from,
+      @RequestParam(required = false) java.time.Instant to,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "30") int size) {
+    return ResponseEntity.ok(
+        messageService.searchMessages(user.getId(), id, q, type, senderId, from, to, page, size));
   }
 
   @Operation(

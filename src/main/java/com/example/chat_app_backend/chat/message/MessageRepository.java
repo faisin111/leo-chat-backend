@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -51,4 +52,20 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
       UUID conversationId, String clientMessageId);
 
   List<Message> findByConversationIdAndSeqLessThanEqual(UUID conversationId, long seq);
+
+  @Query(
+      "SELECT m FROM Message m WHERE m.conversationId = :conversationId AND m.deletedAt IS NULL "
+          + "AND (:query IS NULL OR lower(coalesce(m.content, '')) LIKE lower(concat('%', :query, '%'))) "
+          + "AND (:type IS NULL OR m.type = :type) "
+          + "AND (:senderId IS NULL OR m.senderId = :senderId) "
+          + "AND (:fromTime IS NULL OR m.createdAt >= :fromTime) "
+          + "AND (:toTime IS NULL OR m.createdAt < :toTime)")
+  Page<Message> searchMessages(
+      @Param("conversationId") UUID conversationId,
+      @Param("query") String query,
+      @Param("type") MessageType type,
+      @Param("senderId") UUID senderId,
+      @Param("fromTime") Instant fromTime,
+      @Param("toTime") Instant toTime,
+      Pageable pageable);
 }
