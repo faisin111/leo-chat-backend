@@ -74,6 +74,21 @@ public class MessageController {
   }
 
   @Operation(
+      summary = "Sync messages after a sequence",
+      description =
+          "Offline clients use this endpoint after reconnecting. The sequence cursor is exclusive.",
+      operationId = "messages_sync")
+  @GetMapping("/api/v1/conversations/{id}/messages/sync")
+  public ResponseEntity<CursorPageResponse<MessageResponse>> syncMessages(
+      @AuthenticationPrincipal UserDetailsImpl user,
+      @PathVariable UUID id,
+      @RequestParam(defaultValue = "0") Long afterSeq,
+      @RequestParam(defaultValue = "100") int limit) {
+    return ResponseEntity.ok(
+        messageService.getHistory(user.getId(), id, null, afterSeq, limit, null));
+  }
+
+  @Operation(
       summary = "Send HTTP Message",
       description = "Send HTTP Message for an authorized conversation member.",
       operationId = "messages_send")
@@ -91,6 +106,19 @@ public class MessageController {
   public ResponseEntity<MessageResponse> sendMessage(
       @AuthenticationPrincipal UserDetailsImpl user,
       @Parameter(description = "Conversation or message ID", required = true) @PathVariable UUID id,
+      @Valid @RequestBody SendMessageRequest request) {
+    return ResponseEntity.ok(messageService.sendMessage(user.getId(), id, request));
+  }
+
+  @Operation(
+      summary = "Retry an offline message",
+      description =
+          "Retries the same clientMessageId safely. A persisted retry returns the original message without duplication.",
+      operationId = "messages_retry")
+  @PostMapping("/api/v1/conversations/{id}/messages/retry")
+  public ResponseEntity<MessageResponse> retryMessage(
+      @AuthenticationPrincipal UserDetailsImpl user,
+      @PathVariable UUID id,
       @Valid @RequestBody SendMessageRequest request) {
     return ResponseEntity.ok(messageService.sendMessage(user.getId(), id, request));
   }
