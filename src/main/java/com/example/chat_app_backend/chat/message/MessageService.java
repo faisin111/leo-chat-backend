@@ -295,6 +295,7 @@ public class MessageService {
       copy.setClientMessageId(request.clientMessageId() + "-" + destinationIndex++);
       copy.setType(source.getType());
       copy.setContent(source.getContent());
+      copy.setForwarded(true);
       copy = messageRepository.saveAndFlush(copy);
       if (attachmentRepository != null) {
         for (MessageAttachment original : attachmentRepository.findByMessageId(sourceMessageId)) {
@@ -700,6 +701,7 @@ public class MessageService {
         m.getConversationId(),
         m.getSenderId(),
         m.isAiGenerated(),
+        m.isForwarded(),
         sender == null ? null : sender.getUsername(),
         sender == null ? null : sender.getDisplayName(),
         m.getSeq(),

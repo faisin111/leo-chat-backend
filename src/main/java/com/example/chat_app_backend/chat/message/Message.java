@@ -30,6 +30,9 @@ public class Message {
   private boolean aiGenerated = false;
 
   @Column(nullable = false)
+  private boolean forwarded = false;
+
+  @Column(nullable = false)
   private long seq;
 
   @Column(length = 64, nullable = false)
@@ -83,6 +86,14 @@ public class Message {
 
   public void setAiGenerated(boolean aiGenerated) {
     this.aiGenerated = aiGenerated;
+  }
+
+  public boolean isForwarded() {
+    return forwarded;
+  }
+
+  public void setForwarded(boolean forwarded) {
+    this.forwarded = forwarded;
   }
 
   public void setSenderId(UUID senderId) {
